@@ -1,0 +1,130 @@
+# Стек мониторинга. Все сервисы работают в сети хоста и слушают ТОЛЬКО 127.0.0.1
+# (Grafana — адрес из GRAFANA_BIND_ADDR). Наружу ничего не публикуется.
+name: server-monitor
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  node-exporter:
+    <<: *hardening
+    image: prom/node-exporter:${NODE_EXPORTER_TAG:-v1.13.1}
+    network_mode: host        # нужен для сетевых счётчиков хоста
+    pid: host
+    read_only: true
+    cap_drop: [ALL]
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=127.0.0.1:${NODE_EXPORTER_PORT:-9100}
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|snap|var/lib/docker|var/lib/containerd)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+
+  cadvisor:
+    <<: *hardening
+    image: gcr.io/cadvisor/cadvisor:${CADVISOR_TAG:-v0.55.1}
+    network_mode: host
+    privileged: ${CADVISOR_PRIVILEGED:-false}
+    command:
+      - --listen_ip=127.0.0.1
+      - --port=${CADVISOR_PORT:-8081}
+      - --docker_only=true                 # без дублей системных cgroups
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro               # включает docker.sock (чтение имён и labels)
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:${CADVISOR_PORT:-8081}/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  prometheus:
+    <<: *hardening
+    image: prom/prometheus:${PROMETHEUS_TAG:-v3.16.0}
+    network_mode: host
+    cap_drop: [ALL]
+    environment:
+      SCRAPE_INTERVAL: ${SCRAPE_INTERVAL:-30s}
+      RETENTION: ${RETENTION:-7d}
+      PROMETHEUS_PORT: ${PROMETHEUS_PORT:-9090}
+      NODE_EXPORTER_PORT: ${NODE_EXPORTER_PORT:-9100}
+      CADVISOR_PORT: ${CADVISOR_PORT:-8081}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        sed -e "s/__SCRAPE_INTERVAL__/$${SCRAPE_INTERVAL}/g"
+        -e "s/__PROMETHEUS_PORT__/$${PROMETHEUS_PORT}/g"
+        -e "s/__NODE_EXPORTER_PORT__/$${NODE_EXPORTER_PORT}/g"
+        -e "s/__CADVISOR_PORT__/$${CADVISOR_PORT}/g"
+        /etc/prometheus/prometheus.yml.tmpl > /prometheus/prometheus.generated.yml
+        && exec /bin/prometheus
+        --config.file=/prometheus/prometheus.generated.yml
+        --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=$${RETENTION}
+        --web.listen-address=127.0.0.1:$${PROMETHEUS_PORT}
+    volumes:
+      - ./prometheus/prometheus.yml.tmpl:/etc/prometheus/prometheus.yml.tmpl:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:${GRAFANA_TAG:-13.4.0}
+    network_mode: host
+    cap_drop: [ALL]
+    environment:
+      GF_SERVER_HTTP_ADDR: ${GRAFANA_BIND_ADDR:-127.0.0.1}
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:-3000}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?задайте GRAFANA_ADMIN_PASSWORD в .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      PROMETHEUS_URL: http://127.0.0.1:${PROMETHEUS_PORT:-9090}
+      SCRAPE_INTERVAL: ${SCRAPE_INTERVAL:-30s}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+  bot:
+    <<: *hardening
+    build: ./bot
+    network_mode: host        # только чтобы достать Prometheus на 127.0.0.1; портов не слушает
+    read_only: true
+    cap_drop: [ALL]
+    user: "65532:65532"
+    group_add: ["${LOG_GID:-4}"]          # группа adm — чтение /var/log/auth.log
+    tmpfs: [/tmp]
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_CHAT_IDS: ${TELEGRAM_ALLOWED_CHAT_IDS:-}
+      PROMETHEUS_URL: http://127.0.0.1:${PROMETHEUS_PORT:-9090}
+      SCRAPE_INTERVAL: ${SCRAPE_INTERVAL:-30s}
+      CONTAINER_INCLUDE: ${CONTAINER_INCLUDE:-}
+      CONTAINER_EXCLUDE: ${CONTAINER_EXCLUDE:-}
+      MOUNT_INCLUDE: ${MOUNT_INCLUDE:-}
+      MOUNT_EXCLUDE: ${MOUNT_EXCLUDE:-}
+      LOG_DIR: /host-logs
+      ALLOWED_LOGS: ${ALLOWED_LOGS:-auth.log}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      LLM_SEND_SECURITY: ${LLM_SEND_SECURITY:-false}
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - /var/log:/host-logs:ro            # бот читает только файлы из ALLOWED_LOGS
+
+volumes:
+  prometheus-data:
+  grafana-data:
