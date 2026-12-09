@@ -83,7 +83,14 @@ Host server-monitor-lab
 SSH
     for ((attempt=0; attempt<90; attempt++)); do
       if ssh -q -F "$state/ssh-config" server-monitor-lab true; then
-        ssh -F "$state/ssh-config" server-monitor-lab 'cloud-init status --wait'
+        status=0
+        ssh -F "$state/ssh-config" server-monitor-lab 'cloud-init status --wait --long' || status=$?
+        if (( status != 0 && status != 2 )); then
+          exit "$status"
+        fi
+        # cloud-init exits 2 for recoverable warnings. Assert the lab identity before using it.
+        ssh -F "$state/ssh-config" server-monitor-lab \
+          'test "$(cat /var/lib/cloud/data/instance-id)" = server-monitor-lab && sudo -n true'
         exit 0
       fi
       sleep 2
