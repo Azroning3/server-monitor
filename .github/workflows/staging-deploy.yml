@@ -1,0 +1,106 @@
+name: Staging deploy and rollback
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bot/**'
+      - 'deploy/**'
+      - 'compose.yaml'
+      - 'prometheus/**'
+      - 'grafana/**'
+      - '.github/workflows/staging-deploy.yml'
+  pull_request:
+    paths:
+      - 'bot/**'
+      - 'deploy/**'
+      - 'compose.yaml'
+      - 'prometheus/**'
+      - 'grafana/**'
+      - '.github/workflows/staging-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Test the bot and validate Compose
+        env:
+          GRAFANA_ADMIN_PASSWORD: validation-only
+        run: |
+          python -m unittest discover -s bot/tests -t bot -v
+          docker compose --env-file .env.example config --quiet
+      - name: Build the release and drill images
+        run: deploy/lab/build-images.sh "$GITHUB_SHA" "$RUNNER_TEMP/release"
+      - name: Publish the release bundle to this workflow run
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: lab-release-${{ github.sha }}
+          path: ${{ runner.temp }}/release/images.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  deploy-and-rollback:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: lab-release-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - name: Install lab tooling
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage acl
+          if [ -c /dev/kvm ]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install 'ansible-core>=2.20,<2.21'
+      - name: Start and provision an isolated Debian VM
+        run: |
+          state="$RUNNER_TEMP/server-monitor-vm"
+          deploy/lab/vm.sh start "$state"
+          ANSIBLE_SSH_ARGS="-F $state/ssh-config" "$RUNNER_TEMP/ansible/bin/ansible-playbook" \
+            -i 'server-monitor-lab,' deploy/lab/provision.yml
+      - name: Deploy, reject the broken release, and verify the rollback
+        run: |
+          set -o pipefail
+          state="$RUNNER_TEMP/server-monitor-vm"
+          tar -cf - compose.yaml prometheus grafana deploy |
+            ssh -F "$state/ssh-config" server-monitor-lab \
+              'sudo tar --no-same-owner -xf - -C /opt/server-monitor-lab'
+          scp -F "$state/ssh-config" "$RUNNER_TEMP/release"/images.* server-monitor-lab:
+          ssh -F "$state/ssh-config" server-monitor-lab \
+            "sudo /opt/server-monitor-lab/deploy/lab/drill.sh '$GITHUB_SHA' /home/lab" \
+            2>&1 | tee "$RUNNER_TEMP/drill.log"
+      - name: Upload verification log
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: deployment-evidence
+          path: ${{ runner.temp }}/drill.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Stop the sandbox VM
+        if: always()
+        run: deploy/lab/vm.sh stop "$RUNNER_TEMP/server-monitor-vm"

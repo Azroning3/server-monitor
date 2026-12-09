@@ -1,0 +1,4 @@
+services:
+  bot:
+    image: ${SERVER_MONITOR_IMAGE:?Set an image reference from the release bundle}
+    pull_policy: never

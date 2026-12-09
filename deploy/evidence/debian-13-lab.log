@@ -1,0 +1,59 @@
+Guest: Debian GNU/Linux 13 (trixie)
+Docker: 26.1.5+dfsg1
+Docker Compose version 2.26.1-4
+images.tar.gz: OK
+Loaded image: server-monitor-lab:broken-14c63ca233b0ff50d30f5cde13e56cd651844282
+Loaded image: server-monitor-lab:baseline-14c63ca233b0ff50d30f5cde13e56cd651844282
+Loaded image: server-monitor-lab:release-14c63ca233b0ff50d30f5cde13e56cd651844282
+ Volume "server-monitor-lab_prometheus-data"  Creating
+ Volume "server-monitor-lab_prometheus-data"  Created
+ Volume "server-monitor-lab_grafana-data"  Creating
+ Volume "server-monitor-lab_grafana-data"  Created
+ Container server-monitor-lab-grafana-1  Creating
+ Container server-monitor-lab-prometheus-1  Creating
+ Container server-monitor-lab-node-exporter-1  Creating
+ Container server-monitor-lab-cadvisor-1  Creating
+ Container server-monitor-lab-prometheus-1  Created
+ Container server-monitor-lab-grafana-1  Created
+ Container server-monitor-lab-cadvisor-1  Created
+ Container server-monitor-lab-node-exporter-1  Created
+ Container server-monitor-lab-node-exporter-1  Starting
+ Container server-monitor-lab-prometheus-1  Starting
+ Container server-monitor-lab-grafana-1  Starting
+ Container server-monitor-lab-cadvisor-1  Starting
+ Container server-monitor-lab-grafana-1  Started
+ Container server-monitor-lab-node-exporter-1  Started
+ Container server-monitor-lab-cadvisor-1  Started
+ Container server-monitor-lab-prometheus-1  Started
+Deploying server-monitor-lab:baseline-14c63ca233b0ff50d30f5cde13e56cd651844282 (sha256:c9031d445f2e132251a3a0b57df5fce6f388ffe8013f7efa7c6b27bb2e242219).
+ Container server-monitor-lab-bot-1  Creating
+ Container server-monitor-lab-bot-1  Created
+ Container server-monitor-lab-bot-1  Starting
+ Container server-monitor-lab-bot-1  Started
+Release verified: server-monitor-lab:baseline-14c63ca233b0ff50d30f5cde13e56cd651844282 (sha256:c9031d445f2e132251a3a0b57df5fce6f388ffe8013f7efa7c6b27bb2e242219).
+Baseline deployment: 18 s
+Deploying server-monitor-lab:release-14c63ca233b0ff50d30f5cde13e56cd651844282 (sha256:9ea76870ee2991a9138e59a555f8084a1982feacc8cde6c98c0c3819be26b771).
+ Container server-monitor-lab-bot-1  Recreate
+ Container server-monitor-lab-bot-1  Recreated
+ Container server-monitor-lab-bot-1  Starting
+ Container server-monitor-lab-bot-1  Started
+Release verified: server-monitor-lab:release-14c63ca233b0ff50d30f5cde13e56cd651844282 (sha256:9ea76870ee2991a9138e59a555f8084a1982feacc8cde6c98c0c3819be26b771).
+Deploying server-monitor-lab:broken-14c63ca233b0ff50d30f5cde13e56cd651844282 (sha256:c0d6cf20ec9c246d165e9f68e813f620678a660c68e52962326ff4948e81f784).
+ Container server-monitor-lab-bot-1  Recreate
+ Container server-monitor-lab-bot-1  Recreated
+ Container server-monitor-lab-bot-1  Starting
+ Container server-monitor-lab-bot-1  Started
+Release server-monitor-lab:broken-14c63ca233b0ff50d30f5cde13e56cd651844282 failed its deployment or readiness check.
+intentional lab startup failure
+intentional lab startup failure
+intentional lab startup failure
+intentional lab startup failure
+intentional lab startup failure
+intentional lab startup failure
+ Container server-monitor-lab-bot-1  Recreate
+ Container server-monitor-lab-bot-1  Recreated
+ Container server-monitor-lab-bot-1  Starting
+ Container server-monitor-lab-bot-1  Started
+Rollback verified: server-monitor-lab:release-14c63ca233b0ff50d30f5cde13e56cd651844282 (sha256:9ea76870ee2991a9138e59a555f8084a1982feacc8cde6c98c0c3819be26b771).
+Failed deployment and rollback: 44 s (exit 10)
+PASS: expected image restored; bot status, both collectors and Grafana healthy; Prometheus and Grafana containers unchanged.

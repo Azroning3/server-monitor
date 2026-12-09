@@ -1,0 +1,59 @@
+---
+- name: Prepare the disposable Server Monitor VM
+  hosts: server-monitor-lab
+  gather_facts: false
+  tasks:
+    - name: Read the cloud-init instance identifier
+      ansible.builtin.command: cat /var/lib/cloud/data/instance-id
+      register: lab_instance
+      changed_when: false
+
+    - name: Require the isolated lab SSH target
+      ansible.builtin.assert:
+        that:
+          - ansible_host == 'server-monitor-lab'
+          - lab_instance.stdout == 'server-monitor-lab'
+
+    - name: Install and configure the lab
+      become: true
+      block:
+        - name: Install Docker Engine and Compose from Debian
+          ansible.builtin.apt:
+            name:
+              - docker.io
+              - docker-cli
+              - docker-buildx
+              - docker-compose
+              - ca-certificates
+            update_cache: true
+            cache_valid_time: 3600
+            install_recommends: false
+
+        - name: Start Docker
+          ansible.builtin.service:
+            name: docker
+            state: started
+            enabled: true
+
+        - name: Create a root-owned staging directory
+          ansible.builtin.file:
+            path: /opt/server-monitor-lab
+            state: directory
+            owner: root
+            group: root
+            mode: '0700'
+
+        - name: Initialize lab-only configuration once
+          ansible.builtin.copy:
+            dest: /opt/server-monitor-lab/.env
+            content: |
+              GRAFANA_ADMIN_PASSWORD={{ lookup('ansible.builtin.password', '/dev/null length=32 chars=ascii_letters,digits') }}
+              GRAFANA_BIND_ADDR=127.0.0.1
+              TELEGRAM_BOT_TOKEN=
+              ANTHROPIC_API_KEY=
+              SCRAPE_INTERVAL=15s
+            owner: root
+            group: root
+            mode: '0600'
+            force: false
+          no_log: true

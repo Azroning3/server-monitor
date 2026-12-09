@@ -44,6 +44,10 @@ flowchart LR
 
 Prometheus scrapes every 30 seconds and keeps seven days of history by default. Grafana provisions **Linux Host Overview** and **Docker Containers Overview** from the repository. The bot has no inbound port or Docker socket. Configured owners can query it in private chats.
 
+## Staging deployment and rollback
+
+A separate Debian VM runs a release drill: package the bot image, deploy it, reject a broken release, and restore the last known-good image. The drill checks the bot against the real monitoring stack in the VM. [Case study and runbook](docs/staging-deploy.md).
+
 ## Demo without a server
 
 Requires Python 3.11 or later. The demo runs the real command handlers against a local fixture and uses no Telegram token, Docker daemon or LLM key.
